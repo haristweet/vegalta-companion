@@ -70,6 +70,28 @@ nav.tabs button[aria-selected=true]{color:var(--accent)}
 .bench button b{font-size:15px;color:var(--accent)}
 .bench button.empty{color:var(--sub);border-style:dashed;justify-content:center}
 h3{font-size:12px;letter-spacing:.12em;color:var(--sub);margin:18px 0 8px}
+/* swap (drag & tap) */
+:root{--space-1:4px;--space-2:8px;--space-3:16px;--space-4:24px;--ring:3px;--dur:180ms}
+.slot.has,.bench button.has{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.slot:focus-visible .c,.bench button:focus-visible{outline:var(--ring) solid #fff;outline-offset:2px}
+.slot.src .c,.bench button.src{outline:var(--ring) dashed var(--accent);outline-offset:var(--space-1)}
+.slot.src{opacity:.45}.bench button.src{opacity:.45}
+.slot.tgt .c{transform:scale(1.18);box-shadow:0 0 0 var(--ring) #fff,0 var(--space-1) var(--space-3) rgba(0,0,0,.5)}
+.slot.tgt.empty .c{background:rgba(255,255,255,.25)}
+.bench button.tgt{border-color:var(--accent);box-shadow:0 0 0 var(--ring) var(--accent) inset}
+.slot .c{transition:transform var(--dur) ease,box-shadow var(--dur) ease}
+.dragghost{position:fixed;z-index:30;pointer-events:none;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;
+  display:grid;place-items:center;font-weight:800;font-size:16px;background:var(--accent);color:var(--on-accent);
+  border:2px solid #fff;box-shadow:0 var(--space-2) var(--space-4) rgba(0,0,0,.55);transform:scale(1.12)}
+.pop .c,.bench button.pop{animation:pop 320ms ease}
+@keyframes pop{0%{transform:scale(.8)}60%{transform:scale(1.12)}100%{transform:scale(1)}}
+.swapbar{display:flex;align-items:center;gap:var(--space-2);background:var(--panel);border:1px solid var(--accent);
+  border-radius:12px;padding:var(--space-2) var(--space-3);margin-bottom:var(--space-2);font-size:14px;font-weight:600}
+.swapbar span{flex:1}
+.swapbar button{background:none;border:1px solid var(--line);border-radius:8px;padding:var(--space-2) var(--space-3);font-size:13px}
+.hint{font-size:12px;color:var(--sub);margin:var(--space-2) 0 0}
+@media (prefers-reduced-motion:reduce){.slot .c{transition:none}.pop .c,.bench button.pop{animation:none}.dragghost{transform:none}}
+
 /* sheet */
 .veil{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:20;display:none}
 .veil.on{display:block}
@@ -293,19 +315,19 @@ function renderLineup(){
   let h = `<div class="meta">
     <select id="form">${Object.keys(FORM).map(f => `<option ${f===L.formation?"selected":""}>${f}</option>`).join("")}</select>
     <input id="opp" placeholder="対戦相手" value="${esc(L.opponent)}">
-  </div>${lineupMeetHtml(L)}<div class="pitch"><div class="box t"></div><div class="box b"></div>`;
+  </div>${lineupMeetHtml(L)}${swapFrom ? `<div class="swapbar" role="status"><span>入れ替える相手をタップ</span><button id="swapCancel">やめる</button></div>` : ""}<div class="pitch"><div class="box t"></div><div class="box b"></div>`;
   slots.forEach(([pos,x,y],i) => {
     const p = byId(L.slots[i]);
-    h += `<button class="slot ${p?"":"empty"}" data-slot="${i}" style="left:${x}%;top:${y}%">
+    h += `<button class="slot ${p?"has":"empty"}${swapCls("s"+i)}" data-slot="${i}" style="left:${x}%;top:${y}%" aria-label="${pos} ${p ? esc(p.no)+" "+esc(p.name) : "空き"}">
       <div class="c">${p ? esc(p.no) : pos}</div><div class="n">${p ? esc(p.short || p.name) : "&nbsp;"}</div></button>`;
   });
   h += `</div><h3>ベンチ</h3><div class="bench">`;
   for(let i=0;i<BENCH_N;i++){
     const p = byId(L.bench[i]);
-    h += p ? `<button data-bench="${i}"><b>${esc(p.no)}</b>${esc(p.short || p.name)}</button>`
-           : `<button class="empty" data-bench="${i}">＋</button>`;
+    h += p ? `<button class="has${swapCls("b"+i)}" data-bench="${i}"><b>${esc(p.no)}</b>${esc(p.short || p.name)}</button>`
+           : `<button class="empty${swapCls("b"+i)}" data-bench="${i}" aria-label="ベンチ 空き">＋</button>`;
   }
-  h += `</div><div class="bar"><button class="btn ghost" id="clr">クリア</button><button class="btn" id="share">テキストで共有</button></div>`;
+  h += `</div><p class="hint">選手をドラッグして重ねると入れ替わります（ベンチもOK）</p><div class="bar"><button class="btn ghost" id="clr">クリア</button><button class="btn" id="share">テキストで共有</button></div>`;
   if(games().length) h += `<div class="bar"><button class="btn ghost" id="last">前の試合のメンバーを読み込む</button></div>
     <p class="note">公式記録のスタメン・控えを、いま選んでいるフォーメーションに並べます（公式記録にはフォーメーションが載っていないため）。先に形を選んでから読み込んでください。</p>`;
   $("main").innerHTML = h;
@@ -317,8 +339,17 @@ function renderLineup(){
     const g = games()[games().length - 1];
     if(confirm(`${label(g)} ${g.opponent}戦のメンバーで、いまのスタメンとベンチを置き換えますか？`)) loadLineup(g);
   };
-  document.querySelectorAll("[data-slot]").forEach(b => b.onclick = () => pick(+b.dataset.slot, null));
-  document.querySelectorAll("[data-bench]").forEach(b => b.onclick = () => pick(null, +b.dataset.bench));
+  document.querySelectorAll("[data-slot],[data-bench]").forEach(b => {
+    const k = keyOf(b);
+    b.onclick = () => {
+      if(dragJustEnded) return;
+      if(swapFrom){ if(swapFrom !== k) doSwap(swapFrom, k); else { swapFrom = null; render(); } return; }
+      b.dataset.slot !== undefined ? pick(+b.dataset.slot, null) : pick(null, +b.dataset.bench);
+    };
+    if(b.classList.contains("has")) b.addEventListener("pointerdown", dragStart);
+  });
+  if($("swapCancel")) $("swapCancel").onclick = () => { swapFrom = null; render(); };
+  popKeys = [];
   $("clr").onclick = () => { if(confirm("スタメンとベンチをクリアしますか？")){ L.slots = {}; L.bench = []; render(); } };
   $("share").onclick = shareText;
 }
@@ -420,6 +451,68 @@ function openSheet(html){ $("sheet").innerHTML = html; $("sheet").classList.add(
 function closeSheet(){ $("sheet").classList.remove("on"); $("veil").classList.remove("on"); }
 $("veil").onclick = closeSheet;
 
+// ---- 入れ替え（ドラッグ／タップ） ----
+let swapFrom = null, popKeys = [], dragJustEnded = false;
+const keyOf = el => el.dataset.slot !== undefined ? "s" + el.dataset.slot : "b" + el.dataset.bench;
+function swapCls(k){ return (swapFrom === k ? " src" : "") + (popKeys.includes(k) ? " pop" : ""); }
+function getAt(k){ const L = lineup(); return k[0] === "s" ? L.slots[+k.slice(1)] : L.bench[+k.slice(1)]; }
+function putAt(k, id){
+  const L = lineup(), i = +k.slice(1);
+  if(k[0] === "s"){ if(id) L.slots[i] = id; else delete L.slots[i]; }
+  else { const b = Array.from({length: Math.max(L.bench.length, i + 1)}, (_, j) => L.bench[j]); b[i] = id || undefined; L.bench = b; }
+}
+function doSwap(a, b){
+  const ia = getAt(a), ib = getAt(b);
+  putAt(a, ib); putAt(b, ia);
+  swapFrom = null; popKeys = [a, b];
+  render();
+}
+let drag = null;
+function dragStart(e){
+  if(e.button !== undefined && e.button !== 0) return;
+  const el = e.currentTarget;
+  drag = {el, key: keyOf(el), x: e.clientX, y: e.clientY, on: false, ghost: null, tgt: null, id: e.pointerId};
+  window.addEventListener("pointermove", dragMove);
+  window.addEventListener("pointerup", dragEnd);
+  window.addEventListener("pointercancel", dragCancel);
+}
+function dragMove(e){
+  if(!drag || e.pointerId !== drag.id) return;
+  if(!drag.on){
+    if(Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 8) return;
+    drag.on = true;
+    const p = byId(getAt(drag.key));
+    const g = document.createElement("div"); g.className = "dragghost"; g.textContent = p ? p.no : "";
+    document.body.appendChild(g); drag.ghost = g; drag.el.classList.add("src");
+  }
+  e.preventDefault();
+  drag.ghost.style.left = e.clientX + "px"; drag.ghost.style.top = e.clientY + "px";
+  const hit = document.elementFromPoint(e.clientX, e.clientY);
+  const t = hit && hit.closest("[data-slot],[data-bench]");
+  const tgt = t && t !== drag.el ? t : null;
+  if(tgt !== drag.tgt){ if(drag.tgt) drag.tgt.classList.remove("tgt"); if(tgt) tgt.classList.add("tgt"); drag.tgt = tgt; }
+}
+function dragOff(){
+  window.removeEventListener("pointermove", dragMove);
+  window.removeEventListener("pointerup", dragEnd);
+  window.removeEventListener("pointercancel", dragCancel);
+}
+function dragEnd(e){
+  if(!drag || e.pointerId !== drag.id) return;
+  dragOff();
+  const d = drag; drag = null;
+  if(!d.on) return;                       // ただのタップ → click に任せる
+  dragJustEnded = true; setTimeout(() => dragJustEnded = false, 50);
+  d.ghost.remove();
+  if(d.tgt) doSwap(d.key, keyOf(d.tgt)); else d.el.classList.remove("src");
+}
+function dragCancel(){
+  if(!drag) return; dragOff();
+  if(drag.ghost) drag.ghost.remove();
+  drag.el.classList.remove("src"); if(drag.tgt) drag.tgt.classList.remove("tgt");
+  drag = null;
+}
+
 function pick(slot, bench){
   const L = lineup(), slots = FORM[L.formation];
   const cur = slot !== null ? L.slots[slot] : L.bench[bench];
@@ -432,10 +525,11 @@ function pick(slot, bench){
     const g = pool.filter(p => p.pos === pos).sort((a,b) => (+a.no||999) - (+b.no||999));
     if(g.length) h += `<section class="group"><h2>${pos}</h2>${g.map(p => `<button class="row" data-pick="${p.id}"><span class="no">${esc(p.no)||"–"}</span><span class="nm">${esc(p.name)}</span></button>`).join("")}</section>`;
   });
-  if(cur) h += `<div class="bar"><button class="btn danger" id="rm">外す</button></div>`;
+  if(cur) h = `<div class="bar"><button class="btn ghost" id="swapBtn">ほかの選手と入れ替える</button></div>` + h + `<div class="bar"><button class="btn danger" id="rm">外す</button></div>`;
   openSheet(h);
   document.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => { set(b.dataset.pick); });
   if(cur) $("rm").onclick = () => set(null);
+  if(cur) $("swapBtn").onclick = () => { swapFrom = slot !== null ? "s" + slot : "b" + bench; closeSheet(); render(); };
   function set(id){
     if(slot !== null){ if(id) L.slots[slot] = id; else delete L.slots[slot]; }
     else { if(id) L.bench[bench] = id; else L.bench[bench] = undefined; L.bench = Array.from(L.bench, x => x); }
@@ -532,7 +626,7 @@ function shareText(){
 
 // ---- 操作 ----
 document.querySelectorAll("#modes button").forEach(b => b.onclick = () => { S.mode = b.dataset.m; render(); });
-document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => { S.tab = b.dataset.t; window.scrollTo(0,0); render(); });
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => { swapFrom = null; S.tab = b.dataset.t; window.scrollTo(0,0); render(); });
 render();
 </script>
 </body>
