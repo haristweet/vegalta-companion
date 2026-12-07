@@ -179,8 +179,11 @@ const SEED_2026 = [
  [26,"横山 颯大","横山","MF"],[27,"岩渕 弘人","岩渕","MF"],[29,"松澤 香輝","松澤","GK"],[30,"西丸 道人","西丸","FW"],
  [33,"林 彰洋","林","GK"],[34,"古屋 歩夢","古屋","FW"],[37,"杉山 耀建","杉山","MF"],[40,"安野 匠","安野","FW"],
  [41,"髙橋 一平","髙橋","GK"],[42,"石井 隼太","石井","DF"],[44,"井上 詩音","井上","DF"],[47,"荒木 駿太","荒木","FW"],
- [55,"韓 浩康","韓","DF"],[77,"尾川 丈","尾川","MF"],[80,"浅倉 廉","浅倉","MF"]
+ [55,"韓 浩康","韓","DF"],[77,"尾川 丈","尾川","MF"],[80,"浅倉 廉","浅倉","MF"],
+ [13,"工藤 珠凜","工藤珠","DF"],[38,"渡邊 航聖","渡邊","GK"],[49,"笛田 征衞門","笛田","GK"]
 ];
+// 後から公式に追加された選手（すでに端末に保存されているデータにも1回だけ足す）
+const SEED_ADDED = [[13,"工藤 珠凜","工藤珠","DF"],[38,"渡邊 航聖","渡邊","GK"],[49,"笛田 征衞門","笛田","GK"]];
 const SEED_LOAN = [["梅田 陸空","梅田","FC大阪"],["菅原 龍之助","菅原","FC大阪"],["知念 哲矢","知念","栃木シティ"],
  ["工藤 真人","工藤","高知ユナイテッドSC"],["グスタボ","グスタボ","ボタフォゴPB"]];
 const SEED_SEASON = "2026/27";
@@ -211,6 +214,17 @@ function seedSeason(){
 function freshLineup(){ return {formation:"4-4-2", slots:{}, bench:[], opponent:"", date:""}; }
 let S = load() || {mode:"home", tab:"games", season:SEED_SEASON, seasons:{[SEED_SEASON]:seedSeason()}, lineups:{[SEED_SEASON]:freshLineup()}};
 function load(){ try{ return JSON.parse(localStorage.getItem(KEY)); }catch(e){ return null; } }
+(function addNewSeedPlayers(){
+  if((S.seedVer || 1) >= 2) return;
+  const list = S.seasons[SEED_SEASON];
+  if(list){
+    const nn = x => String(x).replace(/\s+/g, "");
+    SEED_ADDED.forEach(([no,name,short,pos]) => {
+      if(!list.some(p => nn(p.name) === nn(name))) list.push({id:newId(),no,name,short,pos,loan:""});
+    });
+  }
+  S.seedVer = 2;
+})();
 function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
 const players = () => S.seasons[S.season];
 const lineup = () => S.lineups[S.season] || (S.lineups[S.season] = freshLineup());
