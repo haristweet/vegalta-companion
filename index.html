@@ -79,6 +79,20 @@ button:active{opacity:.7}
 button:focus-visible,select:focus-visible,input:focus-visible{outline:var(--ring) solid var(--accent);outline-offset:var(--space-1)}
 @media (hover:hover){.btn:hover,.row:hover,.bench button:hover,.chips button:hover,.modes button:hover{filter:brightness(1.12)}}
 @media (prefers-reduced-motion:reduce){button{transition:none}}
+/* チーム力 */
+button.card{display:block;width:100%;text-align:left;color:inherit;font:inherit}
+.core .big b{color:var(--accent);font-size:var(--fs-xl)}
+.core .so{font-size:var(--fs-s);font-weight:700;margin-top:var(--space-2)}
+.core .more{font-size:var(--fs-xs);color:var(--sub);margin-top:var(--space-2)}
+.meter{display:flex;align-items:center;gap:var(--space-2);padding:var(--space-2) 0;border-bottom:1px solid var(--line)}
+.meter .mno{min-width:32px;font-weight:800;color:var(--accent);text-align:right}
+.meter .nm{min-width:72px;font-weight:700}
+.meter .track{flex:1;height:8px;border-radius:var(--radius-s);background:var(--line);overflow:hidden}
+.meter .fill{height:100%;background:var(--accent)}
+.meter .v{min-width:56px;text-align:right;font-size:var(--fs-xs);color:var(--sub)}
+.miss{display:flex;gap:var(--space-2h);align-items:flex-start;padding:var(--space-2) 0;border-bottom:1px solid var(--line)}
+.miss .res{min-width:32px;height:32px}
+.miss .who{font-size:var(--fs-xs);color:var(--sub);margin-top:var(--space-1)}
 /* swap (drag & tap) */
 .slot.has,.bench button.has{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .slot:focus-visible .c,.bench button:focus-visible{outline:var(--ring) solid #fff;outline-offset:4px}
@@ -292,6 +306,68 @@ function oursText(g){
 const meetText = g => { const o = oursText(g);
   return `${esc(label(g))} ${md(g.date)} ${g.isHome ? "H" : "A"} <b>${g.score.for}-${g.score.against} ${RES[g.result]}</b>${o ? `（${esc(o)}）` : ""}`; };
 
+// ---- チーム力（主力の出場状況） ----
+function gameMins(g){
+  const T = g.lineup.for, ev = g.events.filter(e => e.side === "for" && e.type === "sub"), mn = e => Math.min(90, parseInt(e.min, 10));
+  const out = new Map();
+  const add = (q, from) => { const o = ev.find(e => nz(e.out.name) === nz(q.name)); out.set(nz(q.name), {q, mins: Math.max(0, (o ? mn(o) : 90) - from)}); };
+  T.start.forEach(q => add(q, 0));
+  ev.forEach(e => { if(!out.has(nz(e.in.name))) add(e.in, mn(e)); });
+  return out;
+}
+function coreStats(){
+  const j2 = games().filter(g => g.compId === "J2");
+  if(j2.length < 5) return null;
+  const per = j2.map(g => ({g, m: gameMins(g)}));
+  const tot = new Map();
+  per.forEach(({m}) => m.forEach(({q, mins}, k) => {
+    const t = tot.get(k) || {q, mins:0, apps:0}; t.mins += mins; t.apps++; t.q = q; tot.set(k, t);
+  }));
+  const gk = new Set(); j2.forEach(g => [...g.lineup.for.start, ...g.lineup.for.bench].forEach(q => { if(q.pos === "GK") gk.add(nz(q.name)); }));
+  const all = [...tot.entries()].filter(([k]) => !gk.has(k)).sort((a, b) => b[1].mins - a[1].mins);
+  const core = all.slice(0, 10).map(([k, t]) => ({k, ...t}));
+  const sumAll = all.reduce((a, [, t]) => a + t.mins, 0), sumCore = core.reduce((a, c) => a + c.mins, 0);
+  const rows = per.map(({g, m}) => ({g, missing: core.filter(c => !m.has(c.k))}));
+  const pts = list => list.reduce((a, r) => a + ({W:3, D:1, L:0}[r.g.result]), 0);
+  const thin = rows.filter(r => r.missing.length >= 2), full = rows.filter(r => r.missing.length < 2);
+  const rec = list => ["W","D","L"].map(x => list.filter(r => r.g.result === x).length);
+  return {n: j2.length, core, share: sumAll ? Math.round(sumCore / sumAll * 100) : 0, rows, thin, full,
+    thinPace: thin.length ? pts(thin) / thin.length : 0, fullPace: full.length ? pts(full) / full.length : 0, thinRec: rec(thin)};
+}
+const pace = x => x.toFixed(2);
+function coreCardHtml(c){
+  if(!c) return "";
+  const [w, d, l] = c.thinRec;
+  let so;
+  if(!c.thin.length) so = "主力がそろって戦えています。";
+  else if(c.thinPace >= c.fullPace - 0.15) so = "→ 主力が抜けても、勝ち点のペースは落ちていません。";
+  else so = "→ 主力が抜けると、勝ち点のペースが落ちています。";
+  return `<button class="card core" id="coreCard"><div class="lbl">チーム力</div>
+    <div class="big">主力が2人以上いない試合 <b>${c.thin.length}</b>試合</div>
+    <div class="note">${c.thin.length ? `その試合は ${w}勝${d}分${l}敗（1試合 ${pace(c.thinPace)}点）・ほかの試合は ${pace(c.fullPace)}点` : `J2 ${c.n}試合`}</div>
+    <div class="so">${so}</div>
+    <div class="more">主力10人と、抜けた試合を見る ›</div></button>`;
+}
+function openCore(){
+  const c = coreStats(); if(!c) return;
+  const max = c.core[0].mins || 1;
+  let h = `<h2>チーム力</h2>
+    <p class="note">主力＝J2の出場時間が多いフィールドプレーヤー上位10人（GKは1人しか出られないので除いています）。出場時間は交代の分から数えた目安です（アディショナルタイムは数えていません）。</p>
+    <h3>主力10人（フィールドプレーヤーの出場時間の ${c.share}%）</h3>`;
+  h += c.core.map(x => `<div class="meter"><span class="mno">${esc(x.q.no ?? "")}</span><span class="nm">${esc(surname(x.q.name))}</span>
+    <span class="track"><span class="fill" style="width:${Math.round(x.mins / max * 100)}%;display:block"></span></span>
+    <span class="v">${x.mins}分・${x.apps}試合</span></div>`).join("");
+  h += `<h3>主力が2人以上いなかった試合</h3>`;
+  h += c.thin.length ? c.thin.slice().reverse().map(r => `<div class="miss"><span class="res ${r.g.result}">${RES[r.g.result]}</span>
+    <span><div class="nm">${esc(label(r.g))} ${md(r.g.date)} ${r.g.isHome ? "H" : "A"} vs ${esc(r.g.opponent)} <b>${r.g.score.for}-${r.g.score.against}</b></div>
+    <div class="who">いなかった主力：${r.missing.map(x => esc(surname(x.q.name))).join("、")}</div></span></div>`).join("")
+    : `<p class="note">まだありません。</p>`;
+  h += `<p class="note" style="margin-top:var(--space-3)">見方は、かじわら たくやさんのnote「主力が入れ替わっても、勝ち点は落ちなかった」を参考にしました。<br><a href="https://note.com/vegaltakuya/n/n4ce594c688bc" target="_blank" rel="noopener" style="color:var(--accent)">記事を読む</a></p>
+    <div class="bar"><button class="btn ghost" id="closeCore">閉じる</button></div>`;
+  openSheet(h);
+  $("closeCore").onclick = closeSheet;
+}
+
 // ---- 描画 ----
 let query = "";
 function render(){
@@ -403,7 +479,8 @@ function renderGames(){
   const n = r => j2.filter(g => g.result === r).length, w = n("W"), d = n("D"), l = n("L");
   const gf = j2.reduce((a, g) => a + g.score.for, 0), ga = j2.reduce((a, g) => a + g.score.against, 0);
   h += `<div class="sum"><div><b>${w * 3 + d}</b><span>勝点</span></div><div><b>${w}-${d}-${l}</b><span>勝-分-敗</span></div><div><b>${gf}</b><span>得点</span></div><div><b>${ga}</b><span>失点</span></div></div>
-    <p class="note" style="margin:0">J2リーグ ${j2.length}試合・公式サイトの試合記録より（${esc(M.updated)} 更新）</p>`;
+    <p class="note" style="margin:0 0 var(--space-2h)">J2リーグ ${j2.length}試合・公式サイトの試合記録より（${esc(M.updated)} 更新）</p>`;
+  h += coreCardHtml(coreStats());
   const cups = all.some(g => g.compId !== "J2");
   if(cups) h += `<div class="chips">${[["all","すべて"],["J2","J2リーグ"],["cup","カップ戦"]].map(([k,t]) => `<button data-f="${k}" aria-pressed="${gFilter===k}">${t}</button>`).join("")}</div>`;
   else h += `<h3>試合結果</h3>`;
@@ -419,6 +496,7 @@ function renderGames(){
   if($("toLineup")) $("toLineup").onclick = () => { lineup().opponent = nf.opponent; S.tab = "lineup"; window.scrollTo(0,0); render(); };
   document.querySelectorAll("[data-f]").forEach(b => b.onclick = () => { gFilter = b.dataset.f; render(); });
   document.querySelectorAll("[data-g]").forEach(b => b.onclick = () => openGame(b.dataset.g));
+  if($("coreCard")) $("coreCard").onclick = openCore;
 }
 function memHtml(t){
   const one = p => `<div><b>${p.no}</b>${esc(p.name)} <span class="t">${p.pos}</span></div>`;
